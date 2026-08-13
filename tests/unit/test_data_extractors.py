@@ -94,7 +94,7 @@ def test_request_extraction_cookie_obfuscation(req: Request[Any, Any, Any], key:
 
 async def test_response_data_extractor() -> None:
     headers = {"common": "abc", "special": "123", "content-type": "application/json"}
-    cookies = [Cookie(key="regular"), Cookie(key="auth")]
+    cookies = [Cookie(key="regular"), Cookie(key="auth", path="/auth", samesite="strict", secure=True)]
     response = ASGIResponse(body=b'{"hello":"world"}', cookies=cookies, headers=headers)
     extractor = ResponseDataExtractor()
     messages: list[Any] = []
@@ -109,7 +109,28 @@ async def test_response_data_extractor() -> None:
     assert extracted_data.get("status_code") == HTTP_200_OK
     assert extracted_data.get("body") == b'{"hello":"world"}'
     assert extracted_data.get("headers") == {**headers, "content-length": "17"}
-    assert extracted_data.get("cookies") == {"Path": "/", "SameSite": "lax", "auth": "", "regular": ""}
+    assert extracted_data.get("cookies") == [
+        {"regular": "", "Path": "/", "SameSite": "lax"},
+        {"auth": "", "Path": "/auth", "SameSite": "strict", "": "Secure"},
+    ]
+
+
+async def test_response_data_extractor_cookie_obfuscation() -> None:
+    cookies = [Cookie(key="regular", value="abc"), Cookie(key="special", value="123", path="/special")]
+    response = ASGIResponse(body=b"", cookies=cookies)
+    extractor = ResponseDataExtractor(obfuscate_cookies={"special"})
+    messages: list[Any] = []
+
+    async def send(message: "Any") -> None:
+        messages.append(message)
+
+    await response({}, empty_receive, send)  # type: ignore[arg-type]
+
+    extracted_data = extractor(messages)  # type: ignore[arg-type]
+    assert extracted_data.get("cookies") == [
+        {"regular": "abc", "Path": "/", "SameSite": "lax"},
+        {"special": "*****", "Path": "/special", "SameSite": "lax"},
+    ]
 
 
 async def test_request_data_extractor_skip_keys() -> None:

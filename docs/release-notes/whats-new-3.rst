@@ -404,6 +404,34 @@ parameter.
     slightly different behaviour and defaults to ``False`` instead of ``True``.
 
 
+``ResponseDataExtractor`` no longer merges cookies
+---------------------------------------------------
+
+:meth:`~litestar.data_extractors.ResponseDataExtractor.extract_cookies` previously
+joined all ``Set-Cookie`` headers of a response into a single cookie string before
+parsing it, which merged the attributes of all cookies into one dictionary, losing
+per-cookie attributes such as ``Path``, ``Domain`` or ``SameSite``.
+
+Each ``Set-Cookie`` header is now parsed on its own, and the extracted ``cookies`` are
+a list of dictionaries instead of a single dictionary:
+
+.. code-block:: python
+    :caption: Before
+
+    {"Path": "/", "SameSite": "lax", "first": "abc", "second": "xyz"}
+
+.. code-block:: python
+    :caption: After
+
+    [
+        {"first": "abc", "Path": "/", "SameSite": "lax"},
+        {"second": "xyz", "Path": "/admin", "SameSite": "strict"},
+    ]
+
+This also affects the ``cookies`` field logged by
+:class:`~litestar.middleware.logging.LoggingMiddleware`.
+
+
 Middleware configuration constraints
 -------------------------------------
 
