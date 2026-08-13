@@ -414,6 +414,41 @@ def test_run_command_arguments_precedence(
             assert expected in mock_subprocess_run.call_args_list[0].args[0]
 
 
+def test_run_command_uvicorn_environment_options(
+    runner: CliRunner,
+    monkeypatch: MonkeyPatch,
+    mock_uvicorn_run: MagicMock,
+    create_app_file: CreateAppFileFixture,
+) -> None:
+    monkeypatch.setenv("UVICORN_LOOP", "asyncio")
+    monkeypatch.setenv("UVICORN_TIMEOUT_KEEP_ALIVE", "10")
+    monkeypatch.setenv("UVICORN_HEADERS", "x-foo:bar")
+    # options owned by the Litestar CLI must not be taken from uvicorn's environment
+    monkeypatch.setenv("UVICORN_HOST", "0.0.0.0")
+    monkeypatch.setenv("UVICORN_WORKERS", "4")
+
+    path = create_app_file("_create_app_with_path.py", content=CREATE_APP_FILE_CONTENT)
+    app_path = f"{path.stem}:create_app"
+    result = runner.invoke(cli_command, ["--app", app_path, "run"])
+
+    assert result.exception is None
+    assert result.exit_code == 0
+
+    mock_uvicorn_run.assert_called_once_with(
+        app=app_path,
+        host="127.0.0.1",
+        port=8000,
+        fd=None,
+        uds=None,
+        factory=True,
+        ssl_certfile=None,
+        ssl_keyfile=None,
+        loop="asyncio",
+        timeout_keep_alive=10,
+        headers=[["x-foo", "bar"]],
+    )
+
+
 @pytest.fixture()
 def unset_env() -> Generator[None, None, None]:
     initial_env = {**os.environ}

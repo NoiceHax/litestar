@@ -16,6 +16,7 @@ try:
     import rich_click as click
 except ImportError:
     import click  # type: ignore[no-redef]
+from click.core import ParameterSource
 from rich.tree import Tree
 
 from litestar.app import DEFAULT_OPENAPI_CONFIG
@@ -54,6 +55,49 @@ def _server_lifespan(app: Litestar) -> Iterator[None]:
             exit_stack.enter_context(manager)  # type: ignore[arg-type]
 
         yield
+
+
+# uvicorn options that are set from Litestar's own CLI options and therefore must not be taken from
+# uvicorn's environment variables
+_LITESTAR_MANAGED_UVICORN_OPTIONS = frozenset(
+    {
+        "app",
+        "app_dir",
+        "factory",
+        "fd",
+        "host",
+        "port",
+        "reload",
+        "reload_dirs",
+        "reload_excludes",
+        "reload_includes",
+        "ssl_certfile",
+        "ssl_keyfile",
+        "uds",
+        "workers",
+    }
+)
+
+
+def _uvicorn_options_from_env() -> dict[str, Any]:
+    """Resolve uvicorn's ``UVICORN_*`` environment variables into :func:`uvicorn.run` keyword arguments.
+
+    Uvicorn only reads these variables through its own CLI, so they are ignored when the server is started
+    in-process. Options managed by Litestar are skipped, mirroring the subprocess invocation, where they are
+    passed explicitly and therefore take precedence over the environment.
+    """
+    from uvicorn.main import main as uvicorn_command
+
+    context = uvicorn_command.make_context("uvicorn", args=[], resilient_parsing=True)
+    options = {
+        name: value
+        for name, value in context.params.items()
+        if name not in _LITESTAR_MANAGED_UVICORN_OPTIONS
+        and context.get_parameter_source(name) is ParameterSource.ENVIRONMENT
+    }
+    if "headers" in options:
+        options["headers"] = [header.split(":", 1) for header in options["headers"]]
+    return options
 
 
 def _convert_uvicorn_args(args: dict[str, Any]) -> list[str]:
@@ -326,6 +370,7 @@ def run_command(
                 factory=env.is_app_factory,
                 ssl_certfile=certfile_path,
                 ssl_keyfile=keyfile_path,
+                **_uvicorn_options_from_env(),
             )
         else:
             # invoke uvicorn in a subprocess to be able to use the --reload flag. see
