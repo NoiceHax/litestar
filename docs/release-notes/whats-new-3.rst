@@ -414,3 +414,25 @@ startup.
 .. seealso::
 
     :ref:`usage/middleware/creating-middleware:Configuration constraints`
+
+
+Cookie attributes without a value are parsed as keys
+-----------------------------------------------------
+
+Cookie string segments that do not contain a ``=``, such as the ``HttpOnly`` and
+``Secure`` attributes, were previously parsed into an entry with an empty key and the
+segment as its value. Since all such segments shared the same key, only the last one of
+them was retained. They are now parsed into an entry keyed by the segment, with an empty
+value:
+
+.. code-block:: python
+
+    # before
+    connection.cookies == {"foo": "bar", "": "Secure"}
+
+    # after
+    connection.cookies == {"foo": "bar", "HttpOnly": "", "Secure": ""}
+
+This affects :attr:`ASGIConnection.cookies <litestar.connection.ASGIConnection.cookies>`
+and the cookies extracted by
+:class:`~litestar.data_extractors.ResponseDataExtractor`.
