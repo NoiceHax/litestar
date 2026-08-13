@@ -6,7 +6,7 @@ import pytest
 from litestar import get
 from litestar.config.cors import CORSConfig
 from litestar.middleware._internal.cors import CORSMiddleware
-from litestar.status_codes import HTTP_200_OK, HTTP_404_NOT_FOUND
+from litestar.status_codes import HTTP_200_OK, HTTP_204_NO_CONTENT, HTTP_400_BAD_REQUEST, HTTP_404_NOT_FOUND
 from litestar.testing import create_test_client
 from litestar.types.asgi_types import Method
 
@@ -14,9 +14,9 @@ from litestar.types.asgi_types import Method
 def test_setting_cors_middleware() -> None:
     cors_config = CORSConfig()
     assert cors_config.allow_credentials is False
-    assert cors_config.allow_headers == ["*"]
-    assert cors_config.allow_methods == ["*"]
-    assert cors_config.allow_origins == ["*"]
+    assert cors_config.allow_headers == "*"
+    assert cors_config.allow_methods == "*"
+    assert cors_config.allow_origins == "*"
     assert cors_config.allow_origin_regex is None
     assert cors_config.max_age == 600
     assert cors_config.expose_headers == []
@@ -31,10 +31,88 @@ def test_setting_cors_middleware() -> None:
         assert len(unpacked_middleware) == 4
         cors_middleware = cast("Any", unpacked_middleware[0])
         assert isinstance(cors_middleware, CORSMiddleware)
-        assert cors_middleware.config.allow_headers == ["*"]
-        assert cors_middleware.config.allow_methods == ["*"]
+        assert cors_middleware.config.allow_headers == "*"
+        assert cors_middleware.config.allow_methods == "*"
         assert cors_middleware.config.allow_origins == cors_config.allow_origins
         assert cors_middleware.config.allow_origin_regex == cors_config.allow_origin_regex
+
+
+def test_cors_config_wildcard_shorthand() -> None:
+    cors_config = CORSConfig(allow_origins="*", allow_methods="*", allow_headers="*")
+    assert cors_config.is_allow_all_origins
+    assert cors_config.is_allow_all_methods
+    assert cors_config.is_allow_all_headers
+    assert cors_config.is_origin_allowed("https://moishe.zuchmir.com")
+    assert cors_config.preflight_headers["Access-Control-Allow-Origin"] == "*"
+    assert (
+        cors_config.preflight_headers["Access-Control-Allow-Methods"] == "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT"
+    )
+
+
+def test_cors_config_wildcard_within_sequence() -> None:
+    cors_config = CORSConfig(
+        allow_origins=["*"],
+        allow_methods=cast("list[Method]", ["*"]),
+        allow_headers=["*"],
+    )
+    assert cors_config.is_allow_all_origins
+    assert cors_config.is_allow_all_methods
+    assert cors_config.is_allow_all_headers
+
+
+def test_cors_config_accepts_arbitrary_sequences() -> None:
+    cors_config = CORSConfig(
+        allow_origins=("https://moishe.zuchmir.com",),
+        allow_methods=("GET",),
+        allow_headers=("X-Custom-Header",),
+        expose_headers=("X-Custom-Header",),
+    )
+    assert not cors_config.is_allow_all_origins
+    assert not cors_config.is_allow_all_methods
+    assert not cors_config.is_allow_all_headers
+    assert cors_config.is_origin_allowed("https://moishe.zuchmir.com")
+    assert cors_config.preflight_headers["Access-Control-Allow-Methods"] == "GET"
+    assert (
+        cors_config.preflight_headers["Access-Control-Allow-Headers"]
+        == "Accept, Accept-Language, Content-Language, Content-Type, x-custom-header"
+    )
+    assert cors_config.simple_headers["Access-Control-Expose-Headers"] == "X-Custom-Header"
+
+
+def test_cors_preflight_with_wildcard_shorthand() -> None:
+    @get("/")
+    async def handler() -> None:
+        return None
+
+    cors_config = CORSConfig(allow_origins="*", allow_methods="*", allow_headers="*")
+
+    with create_test_client([handler], cors_config=cors_config) as client:
+        response = client.options(
+            "/",
+            headers={
+                "Origin": "https://moishe.zuchmir.com",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "X-Custom-Header",
+            },
+        )
+
+    assert response.status_code == HTTP_204_NO_CONTENT
+    assert response.headers["Access-Control-Allow-Origin"] == "*"
+
+
+def test_cors_preflight_with_method_sequence() -> None:
+    @get("/")
+    async def handler() -> None:
+        return None
+
+    cors_config = CORSConfig(allow_origins=("https://moishe.zuchmir.com",), allow_methods=("GET",))
+
+    with create_test_client([handler], cors_config=cors_config) as client:
+        headers = {"Origin": "https://moishe.zuchmir.com", "Access-Control-Request-Method": "GET"}
+        assert client.options("/", headers=headers).status_code == HTTP_204_NO_CONTENT
+
+        headers["Access-Control-Request-Method"] = "POST"
+        assert client.options("/", headers=headers).status_code == HTTP_400_BAD_REQUEST
 
 
 @pytest.mark.parametrize("origin", [None, "http://www.example.com", "https://moishe.zuchmir.com"])
@@ -49,11 +127,11 @@ def test_setting_cors_middleware() -> None:
 @pytest.mark.parametrize("allow_methods", [["GET", "POST", "PUT", "DELETE"], ["GET", "POST"], ["GET"]])
 def test_cors_simple_response(
     origin: Optional[str],
-    allow_origins: list[str],
+    allow_origins: Union[list[str], Literal["*"]],
     allow_credentials: bool,
     expose_headers: list[str],
     allow_headers: list[str],
-    allow_methods: list[Union[Literal["*"], "Method"]],
+    allow_methods: list["Method"],
 ) -> None:
     @get("/")
     def handler() -> dict[str, str]:

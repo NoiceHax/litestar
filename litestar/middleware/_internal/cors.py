@@ -78,9 +78,9 @@ class CORSMiddleware(AbstractMiddleware):
                     headers["Access-Control-Allow-Origin"] = origin
                     headers["Vary"] = "Origin"
 
-                headers["Access-Control-Allow-Headers"] = ", ".join(sorted(set(self.config.allow_headers)))
+                headers["Access-Control-Allow-Headers"] = ", ".join(sorted(set(self.config._allowed_headers)))
 
-                headers["Access-Control-Allow-Methods"] = ", ".join(sorted(set(self.config.allow_methods)))
+                headers["Access-Control-Allow-Methods"] = ", ".join(sorted(set(self.config._allowed_methods)))
 
             await send(message)
 
@@ -91,7 +91,7 @@ class CORSMiddleware(AbstractMiddleware):
         failures = []
 
         if not self.config.is_allow_all_methods and (
-            pre_flight_method and pre_flight_method not in self.config.allow_methods
+            pre_flight_method and pre_flight_method not in self.config._allowed_methods
         ):
             failures.append("method")
 
@@ -114,7 +114,7 @@ class CORSMiddleware(AbstractMiddleware):
                     sorted(set(pre_flight_requested_headers) | DEFAULT_ALLOWED_CORS_HEADERS)
                 )
             else:
-                all_allowed_headers = set(self.config.allow_headers).union(
+                all_allowed_headers = set(self.config._allowed_headers).union(
                     default_header.lower() for default_header in DEFAULT_ALLOWED_CORS_HEADERS
                 )
                 if any(header.lower() not in all_allowed_headers for header in pre_flight_requested_headers):

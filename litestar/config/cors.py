@@ -13,12 +13,26 @@ __all__ = ("CORSConfig",)
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from litestar.types import Method
 
 
 # this is just a UUID, so we can be sure it's not contained within the string we're
 # calling '.replace' on
 _RE_ESCAPE_PLACEHOLDER: Final = uuid.uuid4().hex
+
+
+def _normalize_allowed(value: Sequence[str] | Literal["*"]) -> tuple[str, ...]:
+    """Normalize a wildcard or a sequence of allowed values into a tuple of strings.
+
+    Args:
+        value: Either the ``"*"`` wildcard or a sequence of allowed values.
+
+    Returns:
+        A tuple of allowed values.
+    """
+    return (value,) if isinstance(value, str) else tuple(value)
 
 
 @dataclass
@@ -29,18 +43,18 @@ class CORSConfig:
     'cors_config' key.
     """
 
-    allow_origins: list[str] = field(default_factory=lambda: ["*"])
-    """List of origins that are allowed.
+    allow_origins: Sequence[str] | Literal["*"] = field(default="*")
+    """Origins that are allowed, or ``'*'`` to allow all origins.
 
     Can use '*' in any component of the path, e.g. 'domain.*'. Sets the 'Access-Control-Allow-Origin' header.
     """
-    allow_methods: list[Literal["*"] | Method] = field(default_factory=lambda: ["*"])
-    """List of allowed HTTP methods.
+    allow_methods: Sequence[Method] | Literal["*"] = field(default="*")
+    """Allowed HTTP methods, or ``'*'`` to allow all methods.
 
     Sets the 'Access-Control-Allow-Methods' header.
     """
-    allow_headers: list[str] = field(default_factory=lambda: ["*"])
-    """List of allowed headers.
+    allow_headers: Sequence[str] | Literal["*"] = field(default="*")
+    """Allowed headers, or ``'*'`` to allow all headers.
 
     Sets the 'Access-Control-Allow-Headers' header.
     """
@@ -48,16 +62,25 @@ class CORSConfig:
     """Boolean dictating whether or not to set the 'Access-Control-Allow-Credentials' header."""
     allow_origin_regex: str | None = field(default=None)
     """Regex to match origins against."""
-    expose_headers: list[str] = field(default_factory=list)
-    """List of headers that are exposed via the 'Access-Control-Expose-Headers' header."""
+    expose_headers: Sequence[str] = field(default_factory=list)
+    """Headers that are exposed via the 'Access-Control-Expose-Headers' header."""
     max_age: int = field(default=600)
     """Response caching TTL in seconds, defaults to 600.
 
     Sets the 'Access-Control-Max-Age' header.
     """
 
-    def __post_init__(self) -> None:
-        self.allow_headers = [v.lower() for v in self.allow_headers]
+    @cached_property
+    def _allowed_origins(self) -> tuple[str, ...]:
+        return _normalize_allowed(self.allow_origins)
+
+    @cached_property
+    def _allowed_methods(self) -> tuple[str, ...]:
+        return _normalize_allowed(self.allow_methods)
+
+    @cached_property
+    def _allowed_headers(self) -> tuple[str, ...]:
+        return tuple(header.lower() for header in _normalize_allowed(self.allow_headers))
 
     @cached_property
     def allowed_origins_regex(self) -> Pattern[str]:
@@ -69,7 +92,7 @@ class CORSConfig:
         # escape the allowed origins, while turning '*' into wildcard '.*' matches
         origins = [
             re.escape(o.replace("*", _RE_ESCAPE_PLACEHOLDER)).replace(_RE_ESCAPE_PLACEHOLDER, ".*")
-            for o in self.allow_origins
+            for o in self._allowed_origins
         ]
         if self.allow_origin_regex:
             origins.append(self.allow_origin_regex)
@@ -82,7 +105,7 @@ class CORSConfig:
         Returns:
             Boolean dictating whether all origins are allowed.
         """
-        return "*" in self.allow_origins
+        return "*" in self._allowed_origins
 
     @cached_property
     def is_allow_all_methods(self) -> bool:
@@ -91,7 +114,7 @@ class CORSConfig:
         Returns:
             Boolean dictating whether all methods are allowed.
         """
-        return "*" in self.allow_methods
+        return "*" in self._allowed_methods
 
     @cached_property
     def is_allow_all_headers(self) -> bool:
@@ -100,7 +123,7 @@ class CORSConfig:
         Returns:
             Boolean dictating whether all headers are allowed.
         """
-        return "*" in self.allow_headers
+        return "*" in self._allowed_headers
 
     @cached_property
     def preflight_headers(self) -> dict[str, str]:
@@ -118,14 +141,14 @@ class CORSConfig:
             headers["Access-Control-Allow-Credentials"] = str(self.allow_credentials).lower()
         if not self.is_allow_all_headers:
             headers["Access-Control-Allow-Headers"] = ", ".join(
-                sorted(set(self.allow_headers) | DEFAULT_ALLOWED_CORS_HEADERS)
+                sorted(set(self._allowed_headers) | DEFAULT_ALLOWED_CORS_HEADERS)
             )
-        if self.allow_methods:
+        if self._allowed_methods:
             headers["Access-Control-Allow-Methods"] = ", ".join(
                 sorted(
                     {"DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"}
                     if self.is_allow_all_methods
-                    else set(self.allow_methods)
+                    else set(self._allowed_methods)
                 )
             )
         return headers

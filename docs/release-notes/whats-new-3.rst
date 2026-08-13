@@ -414,3 +414,24 @@ startup.
 .. seealso::
 
     :ref:`usage/middleware/creating-middleware:Configuration constraints`
+
+
+``CORSConfig`` allowed values
+------------------------------
+
+``allow_origins``, ``allow_methods`` and ``allow_headers`` of
+:class:`~litestar.config.cors.CORSConfig` are now annotated as
+``Sequence[...] | Literal["*"]`` instead of ``list[...]``. Any sequence can be passed,
+and allowing everything no longer requires wrapping the wildcard in a list:
+
+.. code-block:: python
+
+    from litestar.config.cors import CORSConfig
+
+    cors_config = CORSConfig(allow_origins="*", allow_methods="*", allow_headers="*")
+
+Passing the wildcard within a sequence, e.g. ``allow_methods=["*"]``, keeps working as
+before.
+
+``allow_headers`` is no longer lowercased in place, so the attribute now holds the
+value that was passed in. Header matching itself remains case-insensitive.
